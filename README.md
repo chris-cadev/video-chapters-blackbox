@@ -95,3 +95,54 @@ Chapter-Llama CVPR25: texto+Whisper+captions+LLama-3.1-8B, speech-based frame se
 ARC-Chapter Tencent Qwen2.5-VL, modality dropout, output Simple Chapters.
 Tools: mcp-video-analyzer, BrightWayAI, VideoHighlighter, byjlw/video-analyzer, Mixpeek, Opus, OpenCorpo Video API (€0.05/min, 20min/análisis), FastPix, Mux Robots, Bumpups, Musely, Audo, ScreenApp.
 Caja negra lista: `python inference.py video.mp4` (Chapter-Llama), ARC-Chapter API (no_vid/no_asr flags).
+
+## 7. Arquitectura y lenguaje (decisión 2026-12-06)
+
+Decisión: **Rust para el core determinista.** Go vale para orquestación batch pero tiene GC + sin SIMD serio en hot-loop. C++ igual de rápido pero inseguro parseando MP4 (CVEs; Firefox migró a mp4parse-rust). Rust da memoria segura + `tokio+rayon` + SIMD + binario único.
+
+```
+[video.mp4]
+    |
+    v
++--------------------------------------------------+
+| video-chapters (Rust, un binario)                |
+|  probe → tokio::join!(4 detectores) → merge     |
+|  → filtro 15s/top-8 → frames 640p → JSON        |
++--------------------------------------------------+
+    |                              |
+    v                              v
+[whisper base, CPU]        [LM Studio Qwen3B :1234]
+    |                              |
+    +------> [titular LLM] → chapters.txt
+```
+
+Crates 2026: `scenesdetect 0.5` (cascade + keyframes sharpness/noise, Sans-I/O, SIMD NEON/AVX2, timestamps racionales), `ffmpeg-sidecar` (sin linkear libav, requiere ffmpeg instalado — default recomendado), `symphonia+rubato` (audio 16kHz), `tokio+rayon+serde`. Escalar a in-process luego: `ez-ffmpeg 0.14/0.15` o `ffmpeg-next/rsmpeg`. Referencias: rust-av/av-scenechange (SAD/SATD rav1e), rust-media-pipeline (Redis+Rust+ffmpeg-next 14-28% más rápido, 28-47% menos RAM), CognosNotes media-pipeline, DEV Yeauty 2026-07.
+Nota GPU: no paralelizar 4 encodes NVENC a la vez en 1060/3050 — compiten por la misma GPU, secuencial es más rápido.
+
+### 7.1 Layout `src/<domain>/` idiomático Rust
+
+Sí es idiomático organizar por dominio (no por capa). Matiz de expertos: preferir estilo `dominio.rs + dominio/` sobre `dominio/mod.rs` (evita N archivos `mod.rs` idénticos en el editor), `mod.rs`/`lib.rs` solo con `mod` + `pub use` sin lógica, y un solo crate hasta que duela compilar (workspace solo con 2+ binarios o compilación lenta).
+
+```
+src/
+  main.rs            // 30 líneas: clap → app::run, nada de lógica
+  lib.rs             // solo mod + pub use (fachada pública)
+  probe.rs + probe/  // ffprobe/volumedetect, decide SPEECH-DOMINANT/VISUAL+AUDIO
+  segment.rs + segment/detect.rs + segment/merge.rs
+                     // detect: wrappers scenesdetect content/adaptive/hist/hash/threshold
+                     // merge: ±0.5s, min 15s, top-8, mueve a silencio ±2s (tipos: Candidato, Escena)
+  frames.rs          // frame 40% escena a 640p vía ffmpeg-sidecar
+  chapters.rs        // validación YouTube + densidad (00:00, >=3, gaps>=10s)
+  ai.rs              // traits Captioner/Transcriber (LM Studio/whisper), mocks en tests
+  app.rs             // run(): probe → segment → frames → JSON; AI fuera del binario
+tests/               // un test por dominio con video fixture corto
+```
+
+Modismos aplicados:
+- Un dominio = `dominio.rs` (+ carpeta `dominio/` solo si crece); tipos dentro (`Escena`, `Candidato`, `Chapter`), no structs globales; `lib.rs`/`dominio.rs` raíz solo re-exportan.
+- `main.rs` de ~30 líneas; lógica testeable en `lib.rs` (unit + integration en `tests/`).
+- Errores con `thiserror` por dominio + `anyhow` solo en `main/app`; nada de `unwrap` fuera de tests.
+- Concurrencia: `tokio` para I/O (4 ffmpeg a la vez) + `rayon` para CPU (scores, hashes); canales `sync_channel` profundidad ~8 (patrón av-scenechange) para no copiar frames (`Arc<Frame>`).
+- Sans-I/O donde se pueda (estilo `scenesdetect`): funciones puras `&[u8] -> Option<Corte>`, sin abrir archivos dentro; el I/O vive en bordes (`frames/`, `app/`).
+- Traits para AI (`Captioner`, `Transcriber`) → el core no depende de Qwen/Whisper; se inyecta mock en tests.
+- `no_std+alloc` no necesario aquí; sí `#![deny(clippy::unwrap_used)]` y `cargo clippy/fmt/test` en CI.
