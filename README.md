@@ -146,3 +146,12 @@ Modismos aplicados:
 - Sans-I/O donde se pueda (estilo `scenesdetect`): funciones puras `&[u8] -> Option<Corte>`, sin abrir archivos dentro; el I/O vive en bordes (`frames/`, `app/`).
 - Traits para AI (`Captioner`, `Transcriber`) → el core no depende de Qwen/Whisper; se inyecta mock en tests.
 - `no_std+alloc` no necesario aquí; sí `#![deny(clippy::unwrap_used)]` y `cargo clippy/fmt/test` en CI.
+
+## 8. TODO próxima sesión
+
+- [ ] `make_chapters.py video.mp4 --auto` (probe → segmentación → filtrado → fusión → caption → titulado → .txt)
+- [ ] Probar threshold 27 vs 32-40 en animación 2D/3D vs real
+- [ ] Probar CLIP >0.85 fusión vs solo score
+- [ ] Probar Chapter-Llama local vs Qwen3B + prompt propio
+- [ ] Decidir si OCR siempre o solo si hay texto en pantalla
+- [ ] Capturar como change openspec `video-chapters-blackbox` (proposal+design+tasks)
