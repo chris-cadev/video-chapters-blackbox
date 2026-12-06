@@ -64,3 +64,20 @@ Densidad: 10min → 4-5, 60min → 8-15, nunca 1/min.
 
 6. FORMATEO determinista + validación densidad
 ```
+
+## 3. Qué es determinista vs AI
+
+Determinista (Rust/Go/C++/ffmpeg/OpenCV, CPU, <5s):
+histograma/HSV/hash/scdet/blackdetect/silence/RMS, min 15s, merge, top-8, validación YouTube, extracción frames.
+
+AI (solo donde aporta):
+CLIP sim, topic change, audio events (PANNs/YAMNet), Whisper, VLM caption (Qwen2.5-VL 3B), LLM títulos.
+
+Híbrido: determinista propone 20-30 cortes → AI fusiona a 5-8.
+
+## 4. Heurísticas editores (resumen)
+
+shot ≠ escena ≠ chapter. Chapter solo si cambia propósito viewer (otro verbo/sustantivo).
+Visual: HSV >27, adaptativo para movimiento, histograma Y vs luz, hash vs compresión, blackdetect fades.
+Audio confirma, no decide: silencio/VAD, cambio música/energía, speech→nonspeech.
+Semántica: CLIP >0.85, continuidad, completitud, job viewer, títulos 3-7 palabras.
