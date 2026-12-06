@@ -15,3 +15,52 @@ Salida: chapters.txt
 Reglas YouTube: primero 00:00, >=3 chapters, orden ascendente, gap >=10s, MM:SS o HH:MM:SS.
 Densidad: 10min → 4-5, 60min → 8-15, nunca 1/min.
 ```
+
+## 2. Pipeline completo (6 fases)
+
+```
+0. PROBE (determinista, <0.5s)
+   ffprobe: duración, fps, ¿pista audio? volumedetect > -50dB?
+   SI audio → faster-whisper muestra 30s → ¿palabras/min > 20?
+     SI → SPEECH-DOMINANT / NO → VISUAL+AUDIO
+
+1. SEGMENTACIÓN paralela (determinista, 4 workers concurrentes)
+   +--> scenedetect detect-content t=27 (base HSV Hue/Sat/Lum)
+   +--> histograma Y / hash perceptual (robusto luz/compresión)
+   +--> blackdetect + threshold (fundidos a negro)
+   +--> silencedetect / Silero VAD gap>0.8s (fronteras naturales)
+   Rama por tipo:
+     acción/animación/movimiento → detect-adaptive t=3.0, min-content-val 15
+     resto → detect-content t=27 + blackdetect
+   Merge: visual + silencio coinciden ±0.5s = confianza alta.
+   Comandos:
+   scenedetect -i video.mp4 -s stats.csv detect-content --threshold 27 --min-scene-len 15s list-scenes
+   scenedetect -i video.mp4 detect-adaptive --threshold 3.0 --min-content-val 15 list-scenes
+   ffmpeg -i video.mp4 -vf "select='gt(scene,0.35)'" -vsync vfr scene_%04d.jpg
+   ffmpeg -i video.mp4 -vf "scdet=t=10,metadata=print" -f null - 2> scenes.log
+
+2. FILTRADO determinista
+   - min_scene_len 15s (garantiza saltos >15s), fusiona <10s con vecina
+   - descarta clusters densos <2s (flashes, whip-pans, disolves)
+   - si >10 escenas → top-8 por score scdet + siempre 00:00
+   - mueve boundary al silencio más cercano ±2s (no cortar palabra)
+
+3. FUSIÓN SEMÁNTICA (AI)
+   - CLIP embeddings shots vecinos, sim >0.85 → fusiona (plano/contraplano = 1 escena)
+   - mismo speaker/lugar/tópico transcript → fusiona
+   - completitud narrativa: no cortar pregunta→respuesta, claim→gráfico, operación multi-paso
+   - job viewer: ¿alguien saltaría directo aquí? si no, pertenece al anterior
+
+4. CAPTION paralelo (AI, solo 5-8 frames)
+   - frame al 40% de cada escena a 640p (evita fundido borde)
+   - ffmpeg -ss HH:MM:SS -i video.mp4 -vframes 1 -vf scale=640:-1 frame.jpg
+   - 8 captions independientes en paralelo (API) / secuencial en 3B local
+   - faster-whisper base/small corre en paralelo (CPU) con Qwen (GPU)
+   - Qwen2.5-VL 3B Q4_K_M + mmproj-f16 en LM Studio (http://localhost:1234/v1)
+
+5. TITULADO LLM
+   - input: captions + transcript + timestamps → output solo chapters
+   - estilo tabla de contenido, keywords SEO, no headlines ("Precios y planes" no "La buena parte")
+
+6. FORMATEO determinista + validación densidad
+```
