@@ -81,3 +81,17 @@ shot ≠ escena ≠ chapter. Chapter solo si cambia propósito viewer (otro verb
 Visual: HSV >27, adaptativo para movimiento, histograma Y vs luz, hash vs compresión, blackdetect fades.
 Audio confirma, no decide: silencio/VAD, cambio música/energía, speech→nonspeech.
 Semántica: CLIP >0.85, continuidad, completitud, job viewer, títulos 3-7 palabras.
+
+## 5. Estado GPU y modelos
+
+GTX 1060 6GB: 7B Q4 (~8-10GB con mmproj) NO cabe → 3B Q4 (~5-6GB) SÍ.
+LM Studio: buscar qwen2.5-vl, bajar modelo + mmproj-model-f16.gguf, icono ojo amarillo = visión activa, mínimo v0.3.10+, contexto 2048-4096, resize <1024px.
+Alternativa barata: Gemini Flash ~100 tokens/seg (~$0.006/min).
+
+## 6. Investigación (fuentes)
+
+VidChapters-7M 49% speech+visual, 26% speech-only, 14% estructura, 3% visual-only, 3% audio-only.
+Chapter-Llama CVPR25: texto+Whisper+captions+LLama-3.1-8B, speech-based frame selection 10 frames, 45.3 F1.
+ARC-Chapter Tencent Qwen2.5-VL, modality dropout, output Simple Chapters.
+Tools: mcp-video-analyzer, BrightWayAI, VideoHighlighter, byjlw/video-analyzer, Mixpeek, Opus, OpenCorpo Video API (€0.05/min, 20min/análisis), FastPix, Mux Robots, Bumpups, Musely, Audo, ScreenApp.
+Caja negra lista: `python inference.py video.mp4` (Chapter-Llama), ARC-Chapter API (no_vid/no_asr flags).
